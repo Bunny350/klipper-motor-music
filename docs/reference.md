@@ -16,7 +16,7 @@
 | `M1006 S1` … `M1006 W` | Buffer and play directly; normal homing/enable checks apply. |
 | `MOTOR_MUSIC_CLEAR` | Discard a buffered `M1006` sequence. |
 
-`FILENAME` must stay inside `tune_directory`. Voice letters are case-insensitive;
+`FILENAME` must be in `tune_directory`. Voice letters are case-insensitive;
 duplicates, unknown letters, and unconfigured voices are rejected. Selection
 never remaps a part or changes the saved profile.
 
@@ -26,17 +26,21 @@ argument of file playback, not of test notes or raw `M1006`.
 
 ## Configuration
 
-| Setting | Default | Meaning |
-|---|---:|---|
-| `voice_x`, `voice_y`, `voice_z` | Explicit mapping | Bambu part → `stepper_x`, `stepper_y`, or `stepper_z`. Each motor may be used once. |
-| `amplitude_steps` | 1 | Maximum excursion in configured microsteps; 1–32. |
-| `max_frequency` | 1000 | Maximum selected-note frequency in Hz; configurable range 30–2000. |
-| `max_excursion` | 0.1 | Maximum excursion from the starting position in mm; up to 0.5. |
-| `max_step_rate` | 2000 | Maximum combined step rate; up to 100000 steps/s. |
-| `max_duration` | 15 | Maximum file/sequence length in seconds; up to 30. |
-| `position_margin` | 1 | Required clearance from axis limits in mm; at least 0.1. |
-| `allow_during_print` | False | Allow playback while printing or paused, including slicer startup code. |
-| `tune_directory` | Config directory + `/tunes` | Directory containing sound-only files. |
+| Setting | Type | Default | Meaning |
+|---| --- |---:|---|
+| `voice_x` | String | Explicit mapping | Chord part of the line. Each motor may be used once. |
+| `voice_y` | String | Explicit mapping | Base part of the line. Each motor may be used once. |
+| `voice_z` | String | Explicit mapping | Main theme part of the line. Each motor may be used once. |
+| `amplitude_steps` | Integer | 1 | Maximum excursion in configured microsteps; 1–32. |
+| `max_frequency` | Integer | 1000 | Maximum selected-note frequency in Hz; configurable range 30–2000. |
+| `max_excursion` | Float | 0.1 | Maximum excursion from the starting position in mm; up to 0.5. |
+| `max_step_rate` | Integer | 2000 | Maximum combined step rate; up to 100000 steps/s. |
+| `max_duration` | Integer | 15 | Maximum file/sequence length in seconds; up to 30. |
+| `position_margin` | Float | 1 | Required clearance from axis limits in mm; at least 0.1. |
+| `allow_during_print` | Boolean | False | Allows playback while printing or paused, and allows insertion of M1006 in slicer start G-code. |
+|  `allow_unhomed_axes` |  Boolean | False |  Allows engaging the motors temporarily and play the melody. |
+| ~~`high_pitch_hack`~~ | Boolean | True | **To be implemented.** Use A5 as the reference tone (seen in all Bambu printers) instead of A4. A5 has a pitch double the A4, thus it is called that. |
+| `tune_directory` | String | Config directory + `/tunes` | Directory containing sound-only files. |
 
 The [full profile](../examples/motor_music_3voice.cfg) maps three parts to
 corresponding motors and sets `max_step_rate: 3000`. Stock A1 start and finish
@@ -56,27 +60,25 @@ XY axes it is 0.0125 mm. For an 8 mm/rev Z axis it is 0.0025 mm.
   configured microstep no larger than 0.025 mm. Known axes retain limit checks.
 - `allow_during_print` is still required for playback from a print job,
   including `PRE_HOME=1`.
-- Cartesian only. Independently driven multi-motor axes are rejected. Two
-  physical motors on one driver appear as one stepper; their mechanics and
-  sound still need testing.
+- ~~Cartesian only.~~ This limit has been broken by [@Bunny350](https://github.com/Bunny350) as it just worked on his CoreXY hardware, after removing the restrictions. Be noted that it can only drive one of each axis if there is another driver on one axis. However, two (or more) physical motors on one driver may be treated as one `stepper`.
+- Independently driven multi-motor axes are currently unsupported.
 - Reversals create substantial MCU traffic. Step-rate limits do not guarantee
   UART/USB/CAN capacity. Increasing amplitude increases motion and traffic.
 - A failure after low-level queuing starts shuts Klipper down rather than letting
   printing resume after a potentially incomplete oscillation. Normal cancel does
   not immediately discard queued steps; `M112` is the emergency stop.
 
-## Bambu M1006 format
+## Bambu Lab M1006 format
 
-| Part | Note | Duration | Volume |
-|---|---|---|---|
-| X | `A` | `B` | `L` |
-| Y | `C` | `D` | `M` |
-| Z | `E` | `F` | `N` |
+| Axis (A-series) | Part[^wiki-ref] | Note | Duration | Volume |
+|---| --- |---|---|---|
+| X |  Chord| `A` | `B` | `L` |
+| Y |  Base| `C` | `D` | `M` |
+| Z | Main theme | `E` | `F` | `N` |
 
-Notes 1–72 map to MIDI `note + 23`; 37 is C4 and 46 is A4. Zero is silence.
-Durations are integer centiseconds: `D20` is 200 ms. Each line starts its parts
-together and lasts as long as its longest part. Missing parts are silent in
-that slice. Volumes 0–100 persist; notes and durations do not.
+Notes 1–72 map to MIDI `note + 23`, for example, 37 being C4 and 46 being A4. Zero is silence.
+The reference tone Bambu printer makes is 880Hz/A5, while the typical reference tone is 440Hz/A4.
+Durations are integer centiseconds, for example, `D20` means 20 centiseconds and 200 milliseconds on the base part of the melody. Each line starts its parts together and lasts as long as its longest part. Missing parts are silent in that slice. Volumes 0–100 persist; notes and durations do not.
 
 ```gcode
 M1006 S1
@@ -88,25 +90,27 @@ M1006 W
 
 Only `M1006` lines belong in a directly pasted sequence. File playback also
 accepts known bare `M17`, `M18` axis wrappers, `M400` / `M400 S1`, and
-`M73 P… R…` metadata without executing them. Motion, heating, motor-current
+`M73 P… R…` Gcode without executing them. Motion, heating, motor-current
 commands, multiple sequences, malformed fields, and incomplete files are rejected.
 Files are limited to 128 KiB, 1024 buffered data/setup lines, and 200 centiseconds
 per part per slice, plus the configured total-duration limit.
 
 ## Troubleshooting
 
-| Symptom | Check |
+| Symptom | Solution |
 |---|---|
-| Only three notes with `VOICES=X` | This is the stock A1 X part. Use Y for the lead or XYZ for the arrangement. |
-| “Voice … is not configured” | Use the full profile for all seven combinations. The single-motor profile exposes only Y. |
-| “Home XYZ” / “must already be enabled” | Home and park, or explicitly use `PRE_HOME=1` for short pre-homing file playback. |
-| “Park … away from its limits” | Play before the boundary park; preserve `position_margin` and excursion clearance. |
-| “Music during a print is disabled” | Set `allow_during_print: True` and reload configuration while idle. |
-| “Combined step rate … exceeds …” | Stock three-voice tunes need the full profile's 3000-step limit. More amplitude may need more bandwidth. |
-| Updated code seems unchanged | Restart the Klipper service, not just G-code `RESTART`. |
+| Only three notes with `VOICES=X` | This is the chord part (or A-series X axis). Use Y for the lead or XYZ for the arrangement. |
+| “Voice <part> is not configured” | Use the full profile for all seven combinations. The single-motor profile exposes only Y. |
+| “Home XYZ and park clear of the endstops” | Home and park, or explicitly use `PRE_HOME=1` for short pre-homing file playback. |
+| “Park <axis> away from its limits” | Play before the boundary park; preserve `position_margin` and excursion clearance. |
+| “Music during in a printing state is disabled” | If you really want to use this feature when the printer is in the printing state, set `allow_during_print to True.` |
+| “Combined step rate <step rate> exceeds max_step_rate” | Stock three-voice tunes need the full profile's 3000-step limit. More amplitude may need more bandwidth. |
+| Updated code seems unchanged | Restart the Klipper service, not just G-code `RESTART` or `FIRMWARE_RESTART`. |
 | Uneven loudness or rattling | Equal excursion does not mean equal acoustic output. Compare voices individually; no printer-specific equalization is implemented. |
 
 At amplitude 1, all nonzero volumes round to one microstep. Volume is coarse,
 not calibrated loudness control. Frequency-dependent motor/frame resonance and
 different mechanics affect sound; Bambu's acoustic tables are not reused for
 other printers.
+
+[^wiki-ref]: Found in the ~~modified version of signal~~ and the ~~wiki article~~ (which was removed probably just after this update). We're glad that we have enough materials before their discontinuations.

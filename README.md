@@ -4,7 +4,7 @@
 
 ![M1006 music commands become three selectable stepper voices](docs/assets/banner.svg)
 
-**Play Bambu Lab melodies through your Klipper stepper motors.**
+**Play Bambu Lab melodies through your Klipper stepper motors.** It will be GOOD, especially when something bad happened on the closed-source walled garden. (It did[^discontinuation], but we are early enough.)
 Use original `M1006` sound blocks, choose any combination of three voices,
 and play a startup melody before homing with `PRE_HOME=1`.
 
@@ -23,12 +23,9 @@ and play a startup melody before homing with `PRE_HOME=1`.
 the before-homing mode, has been reported working on an Ender-3 Pro. Automated
 tests exercise real Klipper v0.13.0 and `master` step generation. Sound quality,
 physical position retention, and transport capacity still depend on the printer.
-This reproduces notes and rhythm through STEP/DIR micro-oscillations; it does
-not reproduce Bambu's proprietary motor-control algorithm or identical timbre.
+This reproduces notes and rhythm through STEP/DIR micro-oscillations. It sounds similar to Bambu's implementation but it actually does not reproduce Bambu's proprietary motor-control algorithm or identical timbre.
 
-**Supported:** Cartesian XYZ motors. CoreXY, Delta, extruders, and axes with
-multiple independent drivers are not supported. See the [limits](docs/reference.md#operating-limits).
-
+**Supported:** Printers with at least one of XYZ stepper motors.
 ## Install
 
 Run on the Klipper host while the printer is idle. Adjust paths if Klipper
@@ -156,13 +153,11 @@ git -C ~/klipper-motor-music pull --ff-only
 sudo systemctl restart klipper
 ```
 
-Update only while idle. G-code `RESTART` reloads configuration; it does **not**
-reload an already imported Python extension. Code updates need a service restart.
+Update only while idle. G-code `RESTART` or FIRMWARE_RESTART only reloads configuration; it does **not**
+reload an already imported Python extension. Klippy code updates require a service restart.
 Your copied printer configuration is not overwritten by `git pull`.
 
-To uninstall, remove the include line, extension symlink, and sound calls from
-your slicer/macros, then restart the Klipper service. Keep your usual homing,
-parking, heater shutdown, and motor-off commands.
+To uninstall, remove the `[include motor_music.cfg]` line inside the printer configuration file, extension symlink in klippy/extras, and sound calls from your slicer/macros just to not be hit by unknown command notices, then restart the Klipper service. Keep your usual homing, parking, heater shutdown, and motor-off commands.
 
 ## More information
 
@@ -170,6 +165,9 @@ parking, heater shutdown, and motor-off commands.
 - [How it works, tests, and contributing](docs/development.md)
 - [Public-history privacy audit](docs/privacy.md)
 
-Project code is [GPL-3.0-or-later](LICENSE). Bundled Bambu Studio sound blocks
-retain their [AGPL-3.0 license](LICENSES/AGPL-3.0.txt) and source attribution.
-This project is not affiliated with Bambu Lab or the Klipper project.
+### Licensing
+- Project code is licensed under the [GPL-3.0-or-later](LICENSE).
+- Melody tones obtained from Bambu Studio are licensed under the [AGPL-3.0 license](LICENSES/AGPL-3.0.txt) and the source attribution.
+- This project is not affiliated with Bambu Lab or the Klipper project.
+
+[^discontinuation]: The modified version of signal and the wiki article of it has been removed (shortly) after.

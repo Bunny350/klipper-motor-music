@@ -21,7 +21,7 @@ CONFIG = """
 [mcu]
 serial: /dev/null
 [printer]
-kinematics: cartesian
+kinematics: corexy
 max_velocity: 100
 max_accel: 1000
 [stepper_x]

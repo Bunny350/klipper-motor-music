@@ -61,8 +61,10 @@ offline test for motion changes. Use synthetic or sanitized fixtures, not actual
 printer configurations, logs, credentials, or private network details. Document
 what was checked in file mode versus on physical hardware.
 
-- [Bambu MIDI guide](https://wiki.bambulab.com/en/A1-mini/Midi)
-- [Official MIDI converter](https://midi-to-gcode.bambulab.com/edit)
+- ~~[Bambu MIDI guide](https://wiki.bambulab.com/en/A1-mini/Midi)~~ Removed
+- ~~[Official MIDI converter](https://midi-to-gcode.bambulab.com/edit)~~ Discontinued
+	- Because these were discontinued, you may use the open-source implementations of the custom MIDI generators:
+	- [Bambu MIDI to Gcode by sandopolo928](https://github.com/sandopolo928/bambu-midi-gcode/blob/main/)
 - [Bambu Studio sound-block source](https://github.com/bambulab/BambuStudio/tree/79df7ae309be398ed30c9f397c13c9911c2edc57/resources/profiles/BBL/machine)
 - [Klipper force_move.py](https://github.com/Klipper3d/klipper/blob/v0.13.0/klippy/extras/force_move.py)
 

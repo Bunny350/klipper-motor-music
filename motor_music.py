@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 petrovichest
+# Other contributors include Oitswilliam Pang, who made it CoreXY compatible.
 """Bambu M1006 melodies on Klipper's STEP/DIR motors.
 
 Pure parsing/planning code also runs outside Klipper. The hardware backend uses
@@ -25,10 +26,15 @@ class MusicError(ValueError):
     pass
 
 
-def note_frequency(note):
+def note_frequency(note, pitchMode=False):
+    if pitchMode:
+        PITCH = 880.0
+    else:
+        PITCH = 440.0
     """Bambu note 37 = MIDI 60 = C4. Zero denotes silence."""
     if not 0 <= note <= 72:
-        raise MusicError("Bambu notes must be in 0..72")
+        raise MusicError("MIDI notes must be in-between 0 and 72.")
+# 440 for standard A4, 880 for A5 (high pich hack / Bambu common)
     return 0.0 if note == 0 else 440.0 * 2.0 ** ((note - 46) / 12.0)
 
 
@@ -79,7 +85,7 @@ class Sequence:
 
     def __init__(self, max_duration=15.0):
         if not math.isfinite(max_duration) or not 0 < max_duration <= 30:
-            raise MusicError("max_duration must be finite and in (0, 30]")
+            raise MusicError("max_duration must be finite and be in-between 0 and 30.")
         self.max_duration = max_duration
         self.reset()
 
@@ -100,7 +106,7 @@ class Sequence:
     def _feed(self, fields):
         if "S" in fields:
             if fields != {"S": 1}:
-                raise MusicError("Only standalone M1006 S1 is supported")
+                raise MusicError("Currently, 1 is the only supported S value, we currently don't know what else it has.")
             self.reset()
             self.active = True
             return None
@@ -121,23 +127,23 @@ class Sequence:
         for voice, (nk, dk, vk) in enumerate(VOICE_FIELDS):
             if vk in fields:
                 if not 0 <= fields[vk] <= 100:
-                    raise MusicError("Volume must be in 0..100")
+                    raise MusicError("Volume must be in-between 0 and 100, by percentage. (Input was %s)" % (fields[vk]))
                 self.volumes[voice] = fields[vk]
             if (nk in fields) != (dk in fields):
-                raise MusicError("%s and %s must occur together" % (nk, dk))
+                raise MusicError("%s and %s must occur together." % (nk, dk))
             note, centiseconds = fields.get(nk, 0), fields.get(dk, 0)
             note_frequency(note)
             if not 0 <= centiseconds <= 200:
-                raise MusicError("Note duration must be in 0..200 centiseconds")
+                raise MusicError("Note duration must be in-between 0 and 200 centiseconds. (Input was %sms)" % (centiseconds))
             has_timing |= nk in fields
             tones.append(Tone(note, centiseconds / 100.0, self.volumes[voice]))
         if not has_timing:
             return None  # Volume-only setup, e.g. L70 M70 N99.
         duration = max(t.duration for t in tones)
         if duration <= 0:
-            raise MusicError("A timeline slice must have positive duration")
+            raise MusicError("A timeline slice must have positive duration. (Input was %s)" % (duration))
         if self.duration + duration > self.max_duration + 1e-9:
-            raise MusicError("Melody exceeds %.2f seconds" % self.max_duration)
+            raise MusicError("Melody exceeds %.2f seconds. (Input was %s)" % (self.max_duration, duration))
         self.slices.append(Slice(tuple(tones), duration))
         self.duration += duration
         return None
@@ -150,8 +156,9 @@ def parse_gcode(text, max_duration=15.0):
     not executed. A sequence's duration is the max of its three voice durations
     on each line, so the voices are simultaneous, never concatenated.
     """
-    if len(text.encode("utf-8")) > MAX_FILE_BYTES:
-        raise MusicError("Melody file is too large")
+    FILESIZE = len(text.encode("utf-8"))
+    if FILESIZE > MAX_FILE_BYTES:
+        raise MusicError("Melody file is too large (file size %s, limit %s)" % (FILESIZE, MAX_FILE_BYTES))
     sequence, finished = Sequence(max_duration), []
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split(";", 1)[0].strip().upper()
@@ -184,16 +191,16 @@ def parse_gcode(text, max_duration=15.0):
 
 
 def build_plan(slices, step_distances, amplitude_steps=1, max_frequency=1000.0,
-               max_excursion=0.1, max_step_rate=2000.0):
+               max_excursion=0.1, max_step_rate=10000.0):
     """Plan integer-microstep out/back cycles. Finish each note at zero.
 
     No incomplete cycle is emitted; the <1-period remainder is silence. Pitch
     stays exact instead of detuning notes to fit an integer number of periods.
     """
     if (not isinstance(amplitude_steps, int) or not 1 <= amplitude_steps <= 32
-            or not math.isfinite(max_frequency) or not 30 <= max_frequency <= 2000
+            or not math.isfinite(max_frequency) or not 30 <= max_frequency <= 6000
             or not math.isfinite(max_excursion) or not 0 < max_excursion <= 0.5
-            or not math.isfinite(max_step_rate) or not 0 < max_step_rate <= 100000):
+            or not math.isfinite(max_step_rate) or not 0 < max_step_rate):
         raise MusicError("Invalid oscillator limits")
     for voice, distance in step_distances.items():
         if voice not in range(3) or not math.isfinite(distance) or distance <= 0:
@@ -235,30 +242,27 @@ class MotorMusic:
         for voice, key in enumerate(("voice_x", "voice_y", "voice_z")):
             name = config.get(key, None)
             if name is not None:
-                if name not in ("stepper_x", "stepper_y", "stepper_z"):
-                    raise config.error("%s must name a Cartesian axis stepper" % key)
+                if name not in ("stepper_x", "dual_carriage", "stepper_y", "stepper_z"):
+                    raise config.error("%s must be the first motion stepper or second separate carriage of one axis." % key)
                 self.names[voice] = name
         if not self.names or len(set(self.names.values())) != len(self.names):
             raise config.error("Map at least one voice; each motor may be mapped once")
-        if config.getsection("printer").get("kinematics") != "cartesian":
-            raise config.error("motor_music currently requires Cartesian kinematics")
-        for name in self.names.values():
-            if config.has_section(name + "1"):
-                raise config.error("motor_music does not support multi-driver axes")
         self.amplitude_steps = config.getint("amplitude_steps", 1, minval=1, maxval=32)
-        self.max_frequency = config.getfloat("max_frequency", 1000.0, minval=30, maxval=2000)
+        self.max_frequency = config.getfloat("max_frequency", 1000.0, minval=30, maxval=6000)
         self.max_excursion = config.getfloat("max_excursion", 0.1, above=0, maxval=0.5)
-        self.max_step_rate = config.getfloat("max_step_rate", 2000.0, above=0, maxval=100000)
+        self.max_step_rate = config.getfloat("max_step_rate", 2000.0, above=0)
         self.max_duration = config.getfloat("max_duration", 15.0, above=0, maxval=30)
         self.margin = config.getfloat("position_margin", 1.0, minval=0.1)
         self.allow_during_print = config.getboolean("allow_during_print", False)
+        self.allow_without_homing = config.getboolean("allow_unhomed_axes", False) # allow sound play even w/o homing
+        # self.high_pitch_hack = config.getboolean("high_pitch_hack", False) # high pitch hack
         config_dir = os.path.dirname(self.printer.get_start_args()["config_file"])
         self.tune_dir = os.path.realpath(os.path.expanduser(
             config.get("tune_directory", os.path.join(config_dir, "tunes"))))
         self.sequence = Sequence(self.max_duration)
         self.last_result = None
         for name in ("M1006", "MOTOR_MUSIC_PLAY", "MOTOR_MUSIC_TEST", "MOTOR_MUSIC_CLEAR"):
-            self.gcode.register_command(name, getattr(self, "cmd_" + name))
+            self.gcode.register_command(name, getattr(self, "cmd_" + name), desc= getattr(self, "cmd_" + name + "_help"))
         self.printer.register_event_handler("klippy:connect", self._connect)
         self.printer.register_event_handler("klippy:shutdown", self.sequence.reset)
 
@@ -293,24 +297,25 @@ class MotorMusic:
         now = self.printer.get_reactor().monotonic()
         status = self.toolhead.get_status(now)
         homed = set(status["homed_axes"])
-        if not pre_home and homed != set("xyz"):
-            raise MusicError("Home XYZ and park clear of the endstops before playing")
+        self.enable = self.printer.lookup_object("stepper_enable")
+        if not(pre_home or self.allow_without_homing) and homed != set("xyz"):
+            raise MusicError("Home XYZ and move away from limit or endstops before playing. If you want to bypass this warning, you may set allow_unhomed_axes to true.")
         stats = self.printer.lookup_object("print_stats", None)
         if (not self.allow_during_print and stats is not None
                 and stats.get_status(now)["state"] in ("printing", "paused")):
-            raise MusicError("Music during a print is disabled (allow_during_print)")
+            raise MusicError("Music during in a printing state is disabled by configuration (allow_during_print = False). If you want to use this feature while printing, you may set this to true.")
         position = self.toolhead.get_position()
         for motor in motors.values():
             name = motor.get_name()
-            if not pre_home and not self.enable.lookup_enable(name).is_motor_enabled():
-                raise MusicError("%s must already be enabled" % name)
+            if not(pre_home or self.allow_without_homing) and not self.enable.lookup_enable(name).is_motor_enabled():
+                raise MusicError("%s must be enabled" % name)
             index = "xyz".index(name[-1])
-            if pre_home and name[-1] not in homed:
+            if (pre_home or self.allow_without_homing) and name[-1] not in homed:
                 continue  # Unknown coordinates stay unknown; never fake homing.
             lower, upper = self.axis_limits[name]
             excursion = self.amplitude_steps * motor.get_step_dist()
             if not lower + self.margin <= position[index] <= upper - self.margin - excursion:
-                raise MusicError("Park %s away from its limits before playing" % name)
+                raise MusicError("Move %s away from the limits before playing." % name)
 
     def _play(self, slices, gcmd, dry_run=False, voices=None, pre_home=False):
         selected = select_voices(voices, self.names)
@@ -321,7 +326,7 @@ class MotorMusic:
             raise MusicError("Melody exceeds %.2f seconds" % self.max_duration)
         if pre_home and (duration > 3.0 or self.amplitude_steps != 1
                          or any(m.get_step_dist() > .025 + 1e-12 for m in motors.values())):
-            raise MusicError("PRE_HOME requires <=3 seconds and one microstep <=0.025 mm")
+            raise MusicError("PRE_HOME only accepts less than 3 seconds of play and one microstep within or less than 0.025 mm")
         if not any(plan.values()):
             raise MusicError("No audible notes on the configured voices")
         segments = sum(map(len, plan.values()))
@@ -400,7 +405,7 @@ class MotorMusic:
         if mismatches:
             self.printer.invoke_shutdown("motor_music: nonzero net step count")
             raise MusicError("Nonzero net step count; printer shut down")
-
+    cmd_M1006_help = "Play MIDI melody via Bambu Lab implementation"
     def cmd_M1006(self, gcmd):
         try:
             slices = self.sequence.feed(fields_from_line(gcmd.get_commandline()))
@@ -409,7 +414,7 @@ class MotorMusic:
         except MusicError as exc:
             self.sequence.reset()
             raise gcmd.error(str(exc))
-
+    cmd_MOTOR_MUSIC_PLAY_help = "Play MIDI melody from file"
     def cmd_MOTOR_MUSIC_PLAY(self, gcmd):
         try:
             name = gcmd.get("FILENAME")
@@ -424,7 +429,7 @@ class MotorMusic:
                        pre_home=bool(gcmd.get_int("PRE_HOME", 0, minval=0, maxval=1)))
         except (MusicError, OSError, UnicodeError) as exc:
             raise gcmd.error(str(exc))
-
+    cmd_MOTOR_MUSIC_TEST_help = "Evaluate MIDI melody"
     def cmd_MOTOR_MUSIC_TEST(self, gcmd):
         try:
             voice = gcmd.get("VOICE", "Y").upper()
@@ -438,7 +443,7 @@ class MotorMusic:
                        bool(gcmd.get_int("DRY_RUN", 0, minval=0, maxval=1)), voices=voice)
         except MusicError as exc:
             raise gcmd.error(str(exc))
-
+    cmd_MOTOR_MUSIC_CLEAR_help = "Clear MIDI melody buffer"
     def cmd_MOTOR_MUSIC_CLEAR(self, gcmd):
         self.sequence.reset()
         gcmd.respond_info("Buffered melody cleared")
