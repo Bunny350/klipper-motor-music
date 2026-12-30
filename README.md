@@ -33,8 +33,11 @@ or your configuration directory is elsewhere.
 Already installed? Use [Update or uninstall](#update-or-uninstall) instead of
 copying a profile over your current settings.
 
+> [!NOTE]
+> You're about to install the forked version.
+
 ```bash
-git clone https://github.com/petrovichest/klipper-motor-music.git ~/klipper-motor-music
+git clone https://github.com/Bunny350/klipper-motor-music.git ~/klipper-motor-music
 ln -s ~/klipper-motor-music/motor_music.py ~/klipper/klippy/extras/motor_music.py
 mkdir -p ~/printer_data/config/tunes
 cp ~/klipper-motor-music/examples/tunes/*.gcode ~/printer_data/config/tunes/

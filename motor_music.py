@@ -26,7 +26,7 @@ class MusicError(ValueError):
     pass
 
 
-def note_frequency(note, pitchMode=False):
+def note_frequency(note, pitchMode=True):
     if pitchMode:
         PITCH = 880.0
     else:
@@ -35,7 +35,7 @@ def note_frequency(note, pitchMode=False):
     if not 0 <= note <= 72:
         raise MusicError("MIDI notes must be in-between 0 and 72.")
 # 440 for standard A4, 880 for A5 (high pich hack / Bambu common)
-    return 0.0 if note == 0 else 440.0 * 2.0 ** ((note - 46) / 12.0)
+    return 0.0 if note == 0 else PITCH * 2.0 ** ((note - 46) / 12.0)
 
 
 def select_voices(value, configured):
@@ -190,17 +190,17 @@ def parse_gcode(text, max_duration=15.0):
     return finished[0]
 
 
-def build_plan(slices, step_distances, amplitude_steps=1, max_frequency=1000.0,
-               max_excursion=0.1, max_step_rate=10000.0):
+def build_plan(slices, step_distances, amplitude_steps=1, max_frequency=0.0,
+               max_excursion=0.1, max_step_rate=0):
     """Plan integer-microstep out/back cycles. Finish each note at zero.
 
     No incomplete cycle is emitted; the <1-period remainder is silence. Pitch
     stays exact instead of detuning notes to fit an integer number of periods.
     """
     if (not isinstance(amplitude_steps, int) or not 1 <= amplitude_steps <= 32
-            or not math.isfinite(max_frequency) or not 30 <= max_frequency <= 6000
+            or (max_frequency > 0 and not 30 <= max_frequency <= 6000)
             or not math.isfinite(max_excursion) or not 0 < max_excursion <= 0.5
-            or not math.isfinite(max_step_rate) or not 0 < max_step_rate):
+            or not math.isfinite(max_step_rate)):
         raise MusicError("Invalid oscillator limits")
     for voice, distance in step_distances.items():
         if voice not in range(3) or not math.isfinite(distance) or distance <= 0:
@@ -216,7 +216,7 @@ def build_plan(slices, step_distances, amplitude_steps=1, max_frequency=1000.0,
             if not tone.note or not tone.volume or not tone.duration:
                 continue
             frequency = note_frequency(tone.note)
-            if frequency > max_frequency:
+            if max_frequency > 0 and frequency > max_frequency:
                 raise MusicError("Note %.2f Hz exceeds max_frequency" % frequency)
             steps = max(1, int(amplitude_steps * tone.volume / 100.0 + 0.5))
             excursion = distance * steps
@@ -228,7 +228,7 @@ def build_plan(slices, step_distances, amplitude_steps=1, max_frequency=1000.0,
                 start = offset + cycle / frequency
                 plan[voice].append(Segment(start, half, 0.0, 1.0, speed))
                 plan[voice].append(Segment(start + half, half, excursion, -1.0, speed))
-        if step_rate > max_step_rate:
+        if max_step_rate > 0 and step_rate > max_step_rate:
             raise MusicError("Combined step rate %.0f exceeds max_step_rate" % step_rate)
         offset += item.duration
     return plan, offset
@@ -248,14 +248,14 @@ class MotorMusic:
         if not self.names or len(set(self.names.values())) != len(self.names):
             raise config.error("Map at least one voice; each motor may be mapped once")
         self.amplitude_steps = config.getint("amplitude_steps", 1, minval=1, maxval=32)
-        self.max_frequency = config.getfloat("max_frequency", 1000.0, minval=30, maxval=6000)
+        self.max_frequency = config.getfloat("max_frequency", 0, minval=30, maxval=6000)
         self.max_excursion = config.getfloat("max_excursion", 0.1, above=0, maxval=0.5)
-        self.max_step_rate = config.getfloat("max_step_rate", 2000.0, above=0)
+        self.max_step_rate = config.getfloat("max_step_rate", 0, above=0)
         self.max_duration = config.getfloat("max_duration", 15.0, above=0, maxval=30)
-        self.margin = config.getfloat("position_margin", 1.0, minval=0.1)
+        self.margin = config.getfloat("position_margin", 0, minval=0)
         self.allow_during_print = config.getboolean("allow_during_print", False)
         self.allow_without_homing = config.getboolean("allow_unhomed_axes", False) # allow sound play even w/o homing
-        # self.high_pitch_hack = config.getboolean("high_pitch_hack", False) # high pitch hack
+        self.high_pitch_hack = config.getboolean("high_pitch_hack", False) # high pitch hack
         config_dir = os.path.dirname(self.printer.get_start_args()["config_file"])
         self.tune_dir = os.path.realpath(os.path.expanduser(
             config.get("tune_directory", os.path.join(config_dir, "tunes"))))
@@ -279,7 +279,7 @@ class MotorMusic:
             self.motors[voice] = stepper
             self.queues[voice] = (self.mq.allocate_trapq() if self.mq is not None else
                                   self.ffi.gc(self.lib.trapq_alloc(), self.lib.trapq_free))
-            self.solvers[voice] = self.ffi.gc(self.lib.cartesian_stepper_alloc(b"x"), self.lib.free)
+            self.solvers[voice] = self.ffi.gc(self.lib.cartesian_stepper_alloc(1.0, 0.0, 0.0), self.lib.free)
         self.append = (self.mq.lookup_trapq_append() if self.mq is not None
                        else self.lib.trapq_append)
         self.axis_limits = {}
@@ -314,7 +314,7 @@ class MotorMusic:
                 continue  # Unknown coordinates stay unknown; never fake homing.
             lower, upper = self.axis_limits[name]
             excursion = self.amplitude_steps * motor.get_step_dist()
-            if not lower + self.margin <= position[index] <= upper - self.margin - excursion:
+            if self.margin > 0 and (not lower + self.margin <= position[index] <= upper - self.margin - excursion):
                 raise MusicError("Move %s away from the limits before playing." % name)
 
     def _play(self, slices, gcmd, dry_run=False, voices=None, pre_home=False):

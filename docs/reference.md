@@ -31,16 +31,16 @@ argument of file playback, not of test notes or raw `M1006`.
 | `voice_x` | String | Explicit mapping | Chord part of the line. Each motor may be used once. |
 | `voice_y` | String | Explicit mapping | Base part of the line. Each motor may be used once. |
 | `voice_z` | String | Explicit mapping | Main theme part of the line. Each motor may be used once. |
-| `amplitude_steps` | Integer | 1 | Maximum excursion in configured microsteps; 1–32. |
-| `max_frequency` | Integer | 1000 | Maximum selected-note frequency in Hz; configurable range 30–2000. |
+| `amplitude_steps` | Integer | 1 | Maximum excursion in configured microsteps; 1–32 on 16 microsteps. |
+| `max_frequency` | Integer | *none* | Maximum selected-note frequency in Hz; configurable range 30–6000. |
 | `max_excursion` | Float | 0.1 | Maximum excursion from the starting position in mm; up to 0.5. |
-| `max_step_rate` | Integer | 2000 | Maximum combined step rate; up to 100000 steps/s. |
-| `max_duration` | Integer | 15 | Maximum file/sequence length in seconds; up to 30. |
-| `position_margin` | Float | 1 | Required clearance from axis limits in mm; at least 0.1. |
+| `max_step_rate` | Integer | *none* | Maximum combined step rate. This is mainly made for the low-performance hardware and limit just so that the system will not be overloaded. |
+| `max_duration` | Integer | 15 | Maximum file/sequence length in seconds; up to 30. This is intended for preventing the system overload. |
+| `position_margin` | Float | *none* | Required clearance from axis limits in mm, can be at least 0.1. |
 | `allow_during_print` | Boolean | False | Allows playback while printing or paused, and allows insertion of M1006 in slicer start G-code. |
-|  `allow_unhomed_axes` |  Boolean | False |  Allows engaging the motors temporarily and play the melody. |
+|  `allow_unhomed_axes` |  Boolean | False |  Allows engaging the motors temporarily and play the melody, without prior homing. |
 | ~~`high_pitch_hack`~~ | Boolean | True | **To be implemented.** Use A5 as the reference tone (seen in all Bambu printers) instead of A4. A5 has a pitch double the A4, thus it is called that. |
-| `tune_directory` | String | Config directory + `/tunes` | Directory containing sound-only files. |
+| `tune_directory` | String | {Printer config directory} `/tunes` | Directory containing sound-only files. |
 
 The [full profile](../examples/motor_music_3voice.cfg) maps three parts to
 corresponding motors and sets `max_step_rate: 3000`. Stock A1 start and finish
