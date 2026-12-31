@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [v0.13.0, master]
+        ref: [v0.14.0, master]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
