@@ -324,9 +324,9 @@ class MotorMusic:
         plan, duration = self._plan(slices, motors)  # Validate before motion.
         if duration > self.max_duration + 1e-9:
             raise MusicError("Melody exceeds %.2f seconds" % self.max_duration)
-        if pre_home and (duration > 3.0 or self.amplitude_steps != 1
-                         or any(m.get_step_dist() > .025 + 1e-12 for m in motors.values())):
-            raise MusicError("PRE_HOME only accepts less than 3 seconds of play and one microstep within or less than 0.025 mm")
+        if pre_home and (duration > 8.0 or self.amplitude_steps >= 15
+                         or any(m.get_step_dist() > 0.1 + 1e-12 for m in motors.values())):
+            raise MusicError("PRE_HOME only accepts less than 3 seconds of play and up to 15 microsteps within or less than 0.1 mm. Trace back: %s microsteps." % (self.amplitude_steps))
         if not any(plan.values()):
             raise MusicError("No audible notes on the configured voices")
         segments = sum(map(len, plan.values()))
